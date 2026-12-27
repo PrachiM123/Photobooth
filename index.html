@@ -310,20 +310,30 @@ $("shareBtn").onclick = () => {
 };
 
 /* ---- keep camera alive when returning to the page ---- */
-async function refreshCamera() {
+let restarting = false;
+
+async function refreshCamera(force) {
+  if (restarting || document.hidden) return;
   const t = stream && stream.getVideoTracks()[0];
-  if (t && t.readyState === "live" && !t.muted) { $("me").play().catch(() => {}); return; }
+  const v = $("me");
+  const healthy = t && t.readyState === "live" && !t.muted && v.videoWidth > 0 && !v.paused;
+  if (healthy && force !== true) return;
+  restarting = true;
   try {
+    if (stream) stream.getTracks().forEach(x => x.stop());
     const s = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "user" } });
     const nt = s.getVideoTracks()[0];
     stream = s;
-    $("me").srcObject = s;
-    $("me").play().catch(() => {});
+    v.srcObject = s;
+    v.play().catch(() => {});
     calls.forEach(c => {
       const snd = c.peerConnection.getSenders().find(x => x.track && x.track.kind === "video");
       if (snd) snd.replaceTrack(nt);
     });
-  } catch (e) { status("Camera error: " + e.message, "err"); }
+  } catch (e) {
+    status("Camera error: " + e.message + " (tap your video to retry)", "err");
+  }
+  restarting = false;
 }
 
 async function keepAwake() {
@@ -333,6 +343,10 @@ async function keepAwake() {
 document.addEventListener("visibilitychange", () => {
   if (!document.hidden) { setTimeout(refreshCamera, 400); keepAwake(); }
 });
+window.addEventListener("pageshow", () => setTimeout(refreshCamera, 400));
+window.addEventListener("focus", () => setTimeout(refreshCamera, 400));
+setInterval(() => { if (!busy) refreshCamera(); }, 2500);
+$("me").onclick = () => refreshCamera(true);
 
 async function start() {
   stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "user" } });
